@@ -114,6 +114,35 @@ def deregister_user(server, user_id: int):
 
 
 @api_error_wrapper
+def get_channels(server):
+    out = get(
+        server.api_url + f"/api/servers/{server.mumble_virtual_server_id}/channels/export",
+        headers={
+            "key": server.api_key
+        },
+        timeout=60
+    )
+    if out.status_code == 200:
+        return out.json().get("channels", [])
+    return False
+
+
+@api_error_wrapper
+def set_channels(server, channels):
+    out = post(
+        server.api_url + f"/api/servers/{server.mumble_virtual_server_id}/channels/import",
+        headers={
+            "key": server.api_key
+        },
+        json={"channels": channels},
+        timeout=60
+    )
+    if out.status_code == 200:
+        return out.json()
+    return False
+
+
+@api_error_wrapper
 def kick_username(server, user_name, reason="Auth Revoked Access"):
     out = delete(
         server.api_url + "/api/auth/users/kick",

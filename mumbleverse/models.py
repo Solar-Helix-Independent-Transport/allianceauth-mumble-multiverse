@@ -12,6 +12,7 @@ from typing import ClassVar, Union
 
 # Third Party
 from passlib.hash import bcrypt_sha256
+from solo.models import SingletonModel
 
 # Django
 from django.contrib.auth.models import Group, User
@@ -250,6 +251,30 @@ class FilterBase(models.Model):
 
     def process_filter(self, user: User):
         raise NotImplementedError("Please Create a filter!")
+
+
+class MumbleverseGlobalConfig(SingletonModel):
+    master_server = models.ForeignKey(
+        MumbleverseServer,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Server whose channel config will be mirrored to target servers."
+    )
+    channel_mirror_targets = models.ManyToManyField(
+        MumbleverseServer,
+        blank=True,
+        related_name="+",
+        help_text="Servers that will receive the mirrored channel config from the master."
+    )
+
+    class Meta:
+        verbose_name = "Global Configuration"
+        verbose_name_plural = "Global Configuration"
+
+    def __str__(self):
+        return f"Global Config (master: {self.master_server})"
 
 
 class MumbleverseServerActiveFilter(FilterBase):

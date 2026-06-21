@@ -1,9 +1,13 @@
 """Admin models"""
 
+# Third Party
+from solo.admin import SingletonModelAdmin
+
 # Django
 from django.contrib import admin
 
 from .models import (
+    MumbleverseGlobalConfig,
     MumbleverseServer,
     MumbleverseServerActiveFilter,
     MumbleverseServerUser,
@@ -35,3 +39,9 @@ class MumbleverseServerUserAdmin(admin.ModelAdmin):
 class MumbleverseServerFilterAdmin(admin.ModelAdmin):
     list_display = ['server', 'reversed_logic']
     raw_id_fields = ['server']
+
+
+@admin.register(MumbleverseGlobalConfig)
+class MumbleverseGlobalConfigAdmin(SingletonModelAdmin):
+    raw_id_fields = ['master_server']
+    filter_horizontal = ['channel_mirror_targets']

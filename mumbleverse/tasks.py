@@ -11,9 +11,13 @@ from httpx import HTTPError
 from allianceauth.services.tasks import QueueOnce
 
 # AA Mumbleverse
-from mumbleverse.models import MumbleverseServer, MumbleverseServerUser
+from mumbleverse.models import (
+    MumbleverseGlobalConfig,
+    MumbleverseServer,
+    MumbleverseServerUser,
+)
 
-from .provider import set_groups
+from .provider import get_channels, set_channels, set_groups
 
 logger = logging.getLogger(__name__)
 
@@ -58,3 +62,27 @@ def check_users_in_all_server(self):
     servers = MumbleverseServer.objects.all()
     for server in servers:
         check_all_users_in_server.delay(server.id)
+
+
+@shared_task(bind=True, base=QueueOnce)
+def mirror_channels_from_master(self):
+    config = MumbleverseGlobalConfig.get_solo()
+
+    master = config.master_server
+    if master is None:
+        logger.error("mirror_channels_from_master: no master server configured")
+        return
+
+    channels = get_channels(master)
+    if channels is False:
+        logger.error(f"mirror_channels_from_master: failed to fetch channels from master server {master}")
+        return
+
+    servers = config.channel_mirror_targets.filter(active=True).exclude(pk=master.pk)
+    for server in servers:
+        result = set_channels(server, channels)
+        if result is False:
+            logger.error(f"mirror_channels_from_master: failed to push channels to server {server}")
+        else:
+            logger.info(
+                f"mirror_channels_from_master: mirrored {result.get('channels_created', '?')} channels to {server}")
