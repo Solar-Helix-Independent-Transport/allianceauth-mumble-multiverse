@@ -111,16 +111,22 @@ def add_del_callback(*args, **kwargs):
     logger.info(f"Processing Servers {server_add}")
 
     # Loop all services and look for our specific hook classes
-    for h in hooks._hooks.get("services_hook", []):
+    existing_hooks = hooks._hooks.get("services_hook", [])
+    kept_hooks = []
+    for h in existing_hooks:
         if isinstance(h(), MumbleverseService):
             # This is our hook
             # h is an instanced MultiDiscordService hook with a guild_id
             if h.sid in server_add:
                 # this is a known discord ID so remove it from our list of knowns
                 server_add.remove(h.sid)
+                kept_hooks.append(h)
             else:
-                # This one was deleted remove the hook.
-                del (h)
+                # This one was deleted, drop it from the registry.
+                logger.info(f"Removing stale hook for deleted server {h.sid}")
+        else:
+            kept_hooks.append(h)
+    hooks._hooks["services_hook"] = kept_hooks
 
     # Loop to setup what is mising ( or everyhting on first boot )
     for sid in server_add:
