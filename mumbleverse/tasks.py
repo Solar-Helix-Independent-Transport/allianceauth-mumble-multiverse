@@ -38,6 +38,9 @@ def disable_server_user(self, server_id: int, user_id: int):
         req = _u.deregister_user()
         if req:
             _u.delete()
+        else:
+            logger.error(f"Failed to deregister user from mumble server api - {server_id} - {user_id}")
+            self.retry(countdown=60)
     except MumbleverseServerUser.DoesNotExist:
         logger.error("Unable to delete user? none exists?")
     except HTTPError as error:
