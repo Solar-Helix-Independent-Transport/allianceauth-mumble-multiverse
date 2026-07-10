@@ -4,12 +4,11 @@
 from unittest.mock import patch
 
 # Django
-from django.contrib.auth.models import Permission
 from django.test import RequestFactory, TestCase
 
 # Alliance Auth
 from allianceauth import hooks
-from allianceauth.authentication.models import CharacterOwnership
+from allianceauth.authentication.models import CharacterOwnership, Permission
 from allianceauth.eveonline.models import EveCharacter, EveCorporationInfo
 from allianceauth.services.hooks import ServicesHook
 from allianceauth.tests.auth_utils import AuthUtils

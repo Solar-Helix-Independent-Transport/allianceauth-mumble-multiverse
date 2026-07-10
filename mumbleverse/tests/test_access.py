@@ -1,9 +1,8 @@
 # Django
-from django.contrib.auth.models import Permission
 from django.test import TestCase
 
 # Alliance Auth
-from allianceauth.authentication.models import CharacterOwnership, State
+from allianceauth.authentication.models import CharacterOwnership, Permission, State
 from allianceauth.eveonline.models import (
     EveAllianceInfo,
     EveCharacter,

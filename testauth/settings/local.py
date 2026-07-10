@@ -8,9 +8,20 @@ Test settings
 # local.py settings
 # Every setting in base.py can be overloaded by redefining it here.
 
-from .base import *
+# Alliance Auth
+from allianceauth.project_template.project_name.settings.base import *
 
 PACKAGE = "mumbleverse"
+
+# Use plain StaticFilesStorage so tests don't require a pre-built staticfiles manifest.
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/1.10/howto/static-files/

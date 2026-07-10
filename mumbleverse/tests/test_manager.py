@@ -1,11 +1,10 @@
 """Tests for the visible_to queryset's corp/alliance/faction fallback branches."""
 
 # Django
-from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 
 # Alliance Auth
-from allianceauth.authentication.models import CharacterOwnership
+from allianceauth.authentication.models import CharacterOwnership, Permission
 from allianceauth.eveonline.models import EveCharacter, EveCorporationInfo
 from allianceauth.tests.auth_utils import AuthUtils
 
