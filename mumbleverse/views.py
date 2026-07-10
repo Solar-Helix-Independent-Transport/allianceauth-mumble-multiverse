@@ -150,6 +150,11 @@ def activate_mumbleverse(request, server_id):
                 "username": request.user.username
             }
         )
+        if not _created:
+            # An account already existed remotely; tear it down before re-registering
+            # to avoid orphaning/duplicating it on the Mumble side.
+            _u.kick_user(f"{_u.username} deactivated by Auth")
+            _u.deregister_user()
         _u.update_username()
         _u.reset_password()
         req = _u.register_user(_u.credentials["password"])
