@@ -168,7 +168,7 @@ class MumbleverseServerUser(models.Model):
 
     @classmethod
     def user_has_account(cls, server_id, user_id):
-        cls.objects.filter(server_id=server_id, user_id=user_id).exists()
+        return cls.objects.filter(server_id=server_id, user_id=user_id).exists()
 
     server = models.ForeignKey(
         MumbleverseServer,
