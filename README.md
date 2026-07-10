@@ -11,7 +11,7 @@ Multiple Mumbles, one auth, not authenticator? What is this madnes!
 # Service Setup in Auth
 
 1. install `pip install git+https://...`
-1. add `"mumbleserver",` to `local.py`
+1. add `"mumbleverse",` to `local.py`
 1. migrate/collect status
 1. restart auth
 1. add mumble server via `admin > mumbleverse server` dont forget the key from above.

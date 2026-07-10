@@ -11,7 +11,6 @@ from collections import defaultdict
 from typing import ClassVar, Union
 
 # Third Party
-from passlib.hash import bcrypt_sha256
 from solo.models import SingletonModel
 
 # Django
@@ -69,10 +68,6 @@ class MumbleverseManager(models.Manager):
     @staticmethod
     def generate_random_pass():
         return ''.join([random.choice(string.ascii_letters + string.digits) for n in range(16)])
-
-    @staticmethod
-    def gen_pwhash(password):
-        return bcrypt_sha256.encrypt(password.encode('utf-8'))
 
     def user_exists(self, username):
         return self.filter(username=username).exists()
@@ -196,12 +191,10 @@ class MumbleverseServerUser(models.Model):
         return req
 
     def update_password(self, password=None):
-        init_password = password
         logger.info(f"Updating mumbleverse user {self.server_id} - {self.user_id}({self.uid}) password.")
         if not password:
             password = MumbleverseManager.generate_random_pass()
-        if init_password is None:
-            self.credentials = {'username': self.username, 'password': password}
+        self.credentials = {'username': self.username, 'password': password}
 
     def reset_password(self):
         self.update_password()
