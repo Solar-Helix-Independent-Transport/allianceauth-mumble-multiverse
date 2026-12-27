@@ -7,7 +7,12 @@ import logging
 from celery import shared_task
 from httpx import HTTPError
 
+# Django
+from django.core.cache import cache
+from django.utils import timezone
+
 # Alliance Auth
+from allianceauth.notifications import notify
 from allianceauth.services.tasks import QueueOnce
 
 # AA Mumbleverse
@@ -17,35 +22,140 @@ from mumbleverse.models import (
     MumbleverseServerUser,
 )
 
-from .provider import get_channels, set_channels, set_groups
+from .provider import (
+    deregister_user,
+    get_channels,
+    kick_username,
+    rename_user,
+    set_channels,
+    set_groups,
+)
 
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, base=QueueOnce)
+# Longer than a sync should take, only matters if a worker dies while holding it.
+GROUP_SYNC_LOCK_TIMEOUT = 300
+
+
+# Unlocks before running, so a change made during a sync queues another one.
+@shared_task(
+    bind=True,
+    base=QueueOnce,
+    once={"graceful": True, "unlock_before_run": True},
+    max_retries=30
+)
 def update_server_groups(self, server_id):
-    set_groups(MumbleverseServer.objects.get(id=server_id))
+    server = MumbleverseServer.objects.get(id=server_id)
+
+    # One sync at a time per server, or an older one could finish last and win.
+    lock = f"mumbleverse-group-sync-{server.id}"
+    if not cache.add(lock, True, GROUP_SYNC_LOCK_TIMEOUT):
+        self.retry(countdown=10)
+    try:
+        synced = set_groups(server)
+    finally:
+        cache.delete(lock)
+
+    if synced is False:
+        logger.error(f"Failed to sync groups to {server}, will retry")
+        self.retry(countdown=60)
 
 
 @shared_task(bind=True, base=QueueOnce)
-def disable_server_user(self, server_id: int, user_id: int):
+def update_groups_in_all_server(self):
+    for server in MumbleverseServer.objects.all():
+        update_server_groups.delay(server.id)
+
+
+@shared_task(bind=True, base=QueueOnce)
+def disable_server_user(self, server_id: int, user_id: int, force: bool = False):
+    """
+    Remove a user's account.
+    Unless forced, it is kept if the user turns out to have access after all.
+    """
     try:
         _u = MumbleverseServerUser.objects.get(
             server_id=server_id,
             user_id=user_id
         )
+    except MumbleverseServerUser.DoesNotExist:
+        logger.info(f"No account to delete - {server_id} - {user_id}")
+        return
+
+    if not force and MumbleverseServer.user_can_access_server(_u.user, server_id):
+        if not self.request.retries:
+            # Auth validates users just before saving the change that prompted it,
+            # so look again once that has had time to commit.
+            self.retry(countdown=30)
+        logger.info(f"User has access, keeping account - {server_id} - {user_id}")
+        return
+
+    try:
         _u.kick_user("Deactivated by Auth")
         req = _u.deregister_user()
-        if req:
-            _u.delete()
-        else:
-            logger.error(f"Failed to deregister user from mumble server api - {server_id} - {user_id}")
-            self.retry(countdown=60)
-    except MumbleverseServerUser.DoesNotExist:
-        logger.error("Unable to delete user? none exists?")
     except HTTPError as error:
-        logger.error(f"Failed to delete user from mumble server api - {server_id} - {user_id}")
-        logger.error(f"{error.request} - {error.args}")
+        logger.error(f"Failed to delete user from mumble server api - {error!r}")
+        req = False
+    if req:
+        _u.delete()
+    else:
+        logger.error(f"Failed to deregister user from mumble server api - {server_id} - {user_id}")
+        self.retry(countdown=60)
+
+
+@shared_task(
+    bind=True,
+    base=QueueOnce,
+    once={"graceful": True, "unlock_before_run": True},
+    max_retries=30
+)
+def rename_server_user(self, server_id: int, user_id: int):
+    """Bring a user's Mumble name up to date, eg. after changing corporation."""
+    account = MumbleverseServerUser.objects.filter(server_id=server_id, user_id=user_id).first()
+    if account is None or not MumbleverseServer.user_can_access_server(account.user, server_id):
+        # Accounts without access are removed by disable_server_user
+        return
+
+    old_name, new_name = account.username, account.build_username()
+    if new_name == old_name:
+        return
+    if account.username_taken():
+        logger.warning(f"Not renaming {old_name} on {account.server}, another account uses {new_name}")
+        return
+
+    result = rename_user(account.server, account.uid, old_name, new_name)
+    if not result:
+        logger.error(f"Failed to rename {old_name} on {account.server}, will retry")
+        self.retry(countdown=60)
+    if "refused" in result:
+        logger.warning(f"Mumble refused to rename {old_name} to {new_name} on {account.server}: {result['refused']}")
+        return
+
+    # Only if it wasn't registered again under another name in the meantime
+    if MumbleverseServerUser.objects.filter(pk=account.pk, username=old_name).update(
+        username=new_name, uid=result["user_id"], last_update=timezone.now()
+    ):
+        notify(
+            account.user,
+            f"Your {account.server.name} Mumble name has changed",
+            f"Your Mumble username is now: {new_name}\n"
+            "Your password is the same. Update the username saved in your Mumble client before you next connect.",
+            level="info"
+        )
+
+
+@shared_task(bind=True, base=QueueOnce, max_retries=30)
+def delete_leftover_registration(self, server_id: int, uid: str, username: str):
+    """Remove a Mumble registration whose account no longer exists in Auth."""
+    server = MumbleverseServer.objects.filter(id=server_id).first()
+    if server is None:
+        return
+    if MumbleverseServerUser.objects.filter(server=server, username__iexact=username).exists():
+        # The name has been registered again since, leave the new account alone.
+        return
+    kick_username(server, username)
+    if not deregister_user(server, uid, username):
         self.retry(countdown=60)
 
 
@@ -89,3 +199,5 @@ def mirror_channels_from_master(self):
         else:
             logger.info(
                 f"mirror_channels_from_master: mirrored {result.get('channels_created', '?')} channels to {server}")
+            # New channels and groups need their members
+            update_server_groups.delay(server.id)

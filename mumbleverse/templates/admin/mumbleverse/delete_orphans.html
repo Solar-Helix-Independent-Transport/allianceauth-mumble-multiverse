@@ -1,0 +1,38 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n %}
+
+{% block breadcrumbs %}
+    <div class="breadcrumbs">
+        <a href="{% url 'admin:index' %}">{% translate "Home" %}</a>
+        &rsaquo; <a href="{% url 'admin:mumbleverse_mumbleverseserver_compare' server.pk %}">{% blocktranslate with name=server.name trimmed %}Compare accounts: {{ name }}{% endblocktranslate %}</a>
+        &rsaquo; {{ title }}
+    </div>
+{% endblock %}
+
+{% block content %}
+    <div id="content-main">
+        <p>
+            {% blocktranslate with name=server.name count total=orphans|length trimmed %}
+                Delete this login from {{ name }}? The user will be kicked if connected. This can't be undone.
+            {% plural %}
+                Delete these {{ total }} logins from {{ name }}? Users will be kicked if connected. This can't be undone.
+            {% endblocktranslate %}
+        </p>
+        <ul>
+            {% for user in orphans %}
+                <li>{{ user.user_name }} (id {{ user.user_id }})</li>
+            {% endfor %}
+        </ul>
+        <form method="post">
+            {% csrf_token %}
+            {% for user in orphans %}
+                <input type="hidden" name="orphan" value="{{ user.user_name }}">
+            {% endfor %}
+            <div class="submit-row">
+                <button type="submit" name="confirm" value="yes" class="button">{% translate "Yes, delete" %}</button>
+                <a class="button" href="{% url 'admin:mumbleverse_mumbleverseserver_compare' server.pk %}">{% translate "No, go back" %}</a>
+            </div>
+        </form>
+    </div>
+{% endblock %}

@@ -16,7 +16,7 @@ from .models import (
     MumbleverseServerActiveFilter,
     MumbleverseServerUser,
 )
-from .tasks import disable_server_user, update_server_groups
+from .tasks import disable_server_user, rename_server_user, update_server_groups
 
 logger = logging.getLogger(__name__)
 
@@ -40,19 +40,21 @@ class MumbleverseService(ServicesHook):
 
     def delete_user(self, user, notify_user=False):
         logging.debug(f"Deleting user {user} {self.name} account")
-        disable_server_user.delay(self.sid, user.id)
+        # Auth has decided this one, so don't let the task re-check access.
+        disable_server_user.delay(self.sid, user.id, force=True)
 
     def update_groups(self, user):
         # logger.debug(f"Updating {self.name} groups for {user}")
         update_server_groups.delay(self.sid)
 
     def sync_nickname(self, user):
-        # this requires a new password be provided or can i update it?
-        pass
+        if MumbleverseServerUser.user_has_account(self.sid, user.id):
+            # Auth calls this just before saving the change, so give it time to commit.
+            rename_server_user.apply_async(args=[self.sid, user.id], countdown=30)
 
     def validate_user(self, user):
         if MumbleverseServerUser.user_has_account(self.sid, user.id) and not self.service_active_for_user(user):
-            self.delete_user(user, notify_user=True)
+            disable_server_user.delay(self.sid, user.id)
 
     def update_all_groups(self):
         logger.debug("Updating all %s groups" % self.name)

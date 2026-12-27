@@ -16,6 +16,18 @@ from .tasks import update_server_groups
 logger = logging.getLogger(__name__)
 
 
+def _refuse(request, server_id):
+    """Why this user can't (re)register on this server, or None if they can."""
+    if not server_id or not MumbleverseServer.user_can_access_server(request.user, server_id):
+        return _('You do not have access to this Mumble server.')
+    account = MumbleverseServerUser.objects.filter(
+        server_id=server_id, user=request.user
+    ).first() or MumbleverseServerUser(server_id=server_id, user=request.user)
+    if account.username_taken():
+        return _('Another account is already using your name on this Mumble server.')
+    return None
+
+
 @login_required
 def deactivate_mumbleverse(request, server_id):
     logger.debug("deactivate_mumbleverse called by user %s", request.user)
@@ -46,17 +58,18 @@ def deactivate_mumbleverse(request, server_id):
 
 @login_required
 def reset_mumbleverse(request, server_id):
+    refused = _refuse(request, server_id)
+    if refused:
+        messages.error(request, refused)
+        return redirect("services:services")
     try:
         _u = MumbleverseServerUser.objects.get(
             server_id=server_id,
             user=request.user
         )
-        _u.kick_user(f"{_u.username} deactivated by Auth")
-        _u.deregister_user()
-        _u.update_username()
-        _u.reset_password()
-        data = _u.register_user(_u.credentials["password"])
-        if data:
+        password = MumbleverseServerUser.objects.generate_random_pass()
+        if _u.replace_registration(password):
+            _u.update_password(password)
             update_server_groups.delay(server_id)
             return render(
                 request,
@@ -85,6 +98,10 @@ def reset_mumbleverse(request, server_id):
 
 @login_required
 def set_mumbleverse(request, server_id):
+    refused = _refuse(request, server_id)
+    if refused:
+        messages.error(request, refused)
+        return redirect("services:services")
     try:
         if request.method == "POST":
             _password = request.POST.get("password")
@@ -101,11 +118,7 @@ def set_mumbleverse(request, server_id):
                 server_id=server_id,
                 user=request.user
             )
-            _u.kick_user(f"{_u.username} deactivated by Auth")
-            _u.deregister_user()
-            _u.update_username()
-            updated = _u.register_user(_password)
-            if updated:
+            if _u.replace_registration(_password):
                 update_server_groups.delay(server_id)
                 messages.success(
                     request, _(
@@ -140,6 +153,10 @@ def set_mumbleverse(request, server_id):
 
 @login_required
 def activate_mumbleverse(request, server_id):
+    refused = _refuse(request, server_id)
+    if refused:
+        messages.error(request, refused)
+        return redirect("services:services")
     try:
         _s = MumbleverseServer.objects.get(id=server_id)
         _u, _created = MumbleverseServerUser.objects.get_or_create(
@@ -150,22 +167,24 @@ def activate_mumbleverse(request, server_id):
                 "username": request.user.username
             }
         )
-        if not _created:
+        password = MumbleverseServerUser.objects.generate_random_pass()
+        if _created:
+            _u.update_username()
+            req = _u.register_user(password)
+            if not req:
+                _u.delete()
+        else:
             # An account already existed remotely; tear it down before re-registering
             # to avoid orphaning/duplicating it on the Mumble side.
-            _u.kick_user(f"{_u.username} deactivated by Auth")
-            _u.deregister_user()
-        _u.update_username()
-        _u.reset_password()
-        req = _u.register_user(_u.credentials["password"])
+            req = _u.replace_registration(password)
         if not req:
-            _u.delete()
             messages.error(
                 request, _(
                     'An error occurred while processing your Mumbleverse account.'
                 )
             )
             return redirect("services:services")
+        _u.update_password(password)
         update_server_groups.delay(server_id)
         return render(
             request,

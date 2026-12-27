@@ -3,7 +3,10 @@ import logging
 from functools import wraps
 
 # Third Party
-from httpx import ConnectError, delete, get, post
+from httpx import RequestError, delete, get, post
+
+# Django
+from django.contrib.auth.models import Group
 
 logger = logging.getLogger(__name__)
 
@@ -13,11 +16,37 @@ def api_error_wrapper(func):
     def _api_wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
-        except ConnectError as error:
-            logger.error("Failed to connect to mumble server api")
-            logger.error(f"{error.request} - {error.args}")
+        except RequestError as error:
+            # Includes timeouts, where the request may still have been carried out.
+            logger.error(f"Mumble server api request failed: {func.__name__} - {error!r}")
             return False
     return _api_wrapper
+
+
+def _error_message(response):
+    """The api's own error text, or None if something else (eg. a proxy) replied."""
+    try:
+        return response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+
+
+@api_error_wrapper
+def get_users(server):
+    """Everyone registered on the server, as a list of user_id and user_name."""
+    out = get(
+        server.api_url + "/api/auth/users",
+        params={
+            "server_id": server.mumble_virtual_server_id,
+        },
+        headers={
+            "key": server.api_key
+        },
+        timeout=20
+    )
+    if out.status_code == 200:
+        return out.json()
+    return False
 
 
 @api_error_wrapper
@@ -42,7 +71,11 @@ def get_groups(server):
 @api_error_wrapper
 def set_groups(server):
     all_users = server.mumbleverseserveruser_set.all()
-    output = {}
+    # Send every group, so ones that no longer have any members get emptied.
+    output = {
+        name: {"name": name, "users": []}
+        for name in Group.objects.order_by("pk").values_list("name", flat=True)
+    }
     for u in all_users:
         all_groups = u.user.groups.all()
         for g in all_groups:
@@ -94,12 +127,47 @@ def register_user(server, username, password):
 
 
 @api_error_wrapper
-def deregister_user(server, user_id: int):
+def deregister_user(server, user_id: int, user_name: str):
+    """
+    Delete a registration. Also succeeds if it was already gone.
+    Mumble reuses ids, so the name is what identifies the account.
+    """
     out = delete(
         server.api_url + "/api/auth/users/delete",
         params={
             "server_id": server.mumble_virtual_server_id,
             "user_id": user_id,
+            "user_name": user_name,
+        },
+        headers={
+            "key": server.api_key
+        },
+        timeout=300
+    )
+    if out.status_code == 200:
+        return out.json()
+    elif out.status_code == 404 and _error_message(out) == "User Not Found":
+        return {"user_id": user_id, "already_deleted": True}
+    else:
+        # out.raise_for_status()
+        return False
+
+
+@api_error_wrapper
+def rename_user(server, user_id: int, user_name: str, new_name: str):
+    """
+    Rename a registration, keeping its password and groups.
+    Returns {"refused": reason} if asking again won't help, or False if it might.
+    """
+    out = post(
+        server.api_url + "/api/auth/users/rename",
+        data={
+            "user_id": user_id,
+            "user_name": user_name,
+            "new_name": new_name,
+        },
+        params={
+            "server_id": server.mumble_virtual_server_id,
         },
         headers={
             "key": server.api_key
@@ -108,9 +176,10 @@ def deregister_user(server, user_id: int):
     )
     if out.status_code == 200:
         return out.json()
-    else:
-        # out.raise_for_status()
-        return False
+    error = _error_message(out)
+    if out.status_code in (400, 409) and error or error == "User Not Found":
+        return {"refused": error}
+    return False
 
 
 @api_error_wrapper
@@ -135,7 +204,7 @@ def set_channels(server, channels):
             "key": server.api_key
         },
         json={"channels": channels},
-        timeout=60
+        timeout=900  # minutes on a large server
     )
     if out.status_code == 200:
         return out.json()

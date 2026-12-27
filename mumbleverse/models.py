@@ -183,6 +183,9 @@ class MumbleverseServerUser(models.Model):
 
     objects: ClassVar[MumbleverseManager] = MumbleverseManager()
 
+    # Not a field: set once this instance's registration is known to be gone from Mumble
+    remote_deleted = False
+
     def __str__(self):
         return self.username
 
@@ -200,10 +203,32 @@ class MumbleverseServerUser(models.Model):
         self.update_password()
 
     def deregister_user(self):
-        return deregister_user(
+        result = deregister_user(
             self.server,
-            self.uid
+            self.uid,
+            self.username
         )
+        # Tells the post_delete signal there is nothing left to clean up on Mumble
+        self.remote_deleted = bool(result)
+        return result
+
+    def username_taken(self) -> bool:
+        """Is another Auth user already using the name this account would register?"""
+        return MumbleverseServerUser.objects.filter(
+            server=self.server,
+            username__iexact=self.build_username()
+        ).exclude(pk=self.pk).exists()
+
+    def replace_registration(self, password: str) -> bool:
+        """
+        Delete the current registration, then register again with the current name.
+        Stops if the delete fails, otherwise the old login would keep working.
+        """
+        self.kick_user(f"{self.username} deactivated by Auth")
+        if not self.deregister_user():
+            return False
+        self.update_username()
+        return self.register_user(password)
 
     def build_username(self):
         return MumbleverseManager.get_display_name(self.user)
@@ -218,8 +243,17 @@ class MumbleverseServerUser(models.Model):
             self.username,
             password
         )
+        # A timed out request may still have created the registration
+        self.remote_deleted = False
         if data:
             self.uid = data["user_id"]
+            # Mumble just gave us this id, so anyone else holding it is already gone there.
+            for stale in MumbleverseServerUser.objects.filter(
+                server=self.server, uid=self.uid
+            ).exclude(pk=self.pk):
+                logger.warning(f"Removing stale account {stale}, id {self.uid} now belongs to {self}")
+                stale.remote_deleted = True
+                stale.delete()
             self.save()
             return True
         return False

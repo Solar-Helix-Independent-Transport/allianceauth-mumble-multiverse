@@ -99,7 +99,7 @@ class TestMumbleverseServerUser(TestCase):
         mock_dereg.return_value = True
         mu = MumbleverseServerUser.objects.create(server=self.server, user=self.user, uid="1", username="test")
         result = mu.deregister_user()
-        mock_dereg.assert_called_once_with(self.server, "1")
+        mock_dereg.assert_called_once_with(self.server, "1", "test")
         self.assertTrue(result)
 
     def test_build_username_uses_name_formatter(self):

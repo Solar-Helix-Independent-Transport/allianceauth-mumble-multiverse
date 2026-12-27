@@ -8,7 +8,7 @@ from httpx import ConnectError
 
 # Django
 from django.contrib.auth.models import Group
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 
 # Alliance Auth
 from allianceauth.tests.auth_utils import AuthUtils
@@ -35,7 +35,7 @@ def make_response(status_code, json_data=None):
     return resp
 
 
-class TestProviderSuccessPaths(SimpleTestCase):
+class TestProviderSuccessPaths(TestCase):
 
     @patch("mumbleverse.provider.get")
     def test_get_groups_success(self, mock_get):
@@ -58,7 +58,7 @@ class TestProviderSuccessPaths(SimpleTestCase):
     @patch("mumbleverse.provider.delete")
     def test_deregister_user_success(self, mock_delete):
         mock_delete.return_value = make_response(200, {"ok": True})
-        result = provider.deregister_user(FakeServer(), 5)
+        result = provider.deregister_user(FakeServer(), 5, "someuser")
         self.assertEqual(result, {"ok": True})
 
     @patch("mumbleverse.provider.get")
@@ -80,7 +80,7 @@ class TestProviderSuccessPaths(SimpleTestCase):
         self.assertEqual(result, {"ok": True})
 
 
-class TestProviderFailurePaths(SimpleTestCase):
+class TestProviderFailurePaths(TestCase):
 
     @patch("mumbleverse.provider.get")
     def test_get_groups_bad_status_returns_false(self, mock_get):
@@ -133,7 +133,21 @@ class TestProviderFailurePaths(SimpleTestCase):
     @patch("mumbleverse.provider.delete")
     def test_deregister_user_bad_status_returns_false(self, mock_delete):
         mock_delete.return_value = make_response(500)
-        self.assertFalse(provider.deregister_user(FakeServer(), 1))
+        self.assertFalse(provider.deregister_user(FakeServer(), 1, "u"))
+
+    @patch("mumbleverse.provider.delete")
+    def test_deregister_user_already_gone_is_success(self, mock_delete):
+        mock_delete.return_value = make_response(404, {"error": "User Not Found"})
+        self.assertTrue(provider.deregister_user(FakeServer(), 1, "u"))
+
+    @patch("mumbleverse.provider.delete")
+    def test_deregister_user_other_404s_are_failures(self, mock_delete):
+        # A wrong server id or api url must not look like the user was deleted
+        mock_delete.return_value = make_response(404, {"error": "Server Not Found"})
+        self.assertFalse(provider.deregister_user(FakeServer(), 1, "u"))
+
+        mock_delete.return_value.json.side_effect = ValueError("not json")
+        self.assertFalse(provider.deregister_user(FakeServer(), 1, "u"))
 
 
 class TestSetGroupsWithRealData(TestCase):

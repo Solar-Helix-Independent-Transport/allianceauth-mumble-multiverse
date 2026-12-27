@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 # Alliance Auth
-from allianceauth.authentication.models import CharacterOwnership
+from allianceauth.authentication.models import CharacterOwnership, Permission
 from allianceauth.eveonline.models import EveCharacter, EveCorporationInfo
 from allianceauth.tests.auth_utils import AuthUtils
 
@@ -34,6 +34,9 @@ class TestMumbleverseViews(TestCase):
         CharacterOwnership.objects.create(user=cls.user, character=cls.char, owner_hash="viewhash")
         cls.user.profile.save()
         cls.server = MumbleverseServer.objects.create(name="view-server")
+        cls.user.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label="mumbleverse", codename__in=["basic_access", "global_access"]
+        ))
 
     def setUp(self):
         self.client.force_login(self.user)
