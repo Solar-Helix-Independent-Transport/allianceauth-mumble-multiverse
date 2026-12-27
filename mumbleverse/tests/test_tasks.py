@@ -154,9 +154,10 @@ class TestMirrorChannelsFromMaster(TestCase):
         tasks.mirror_channels_from_master()
         mock_get.assert_called_once()
 
+    @patch("mumbleverse.tasks.update_server_groups.delay")
     @patch("mumbleverse.tasks.set_channels")
     @patch("mumbleverse.tasks.get_channels")
-    def test_mirrors_channels_to_targets_excluding_master(self, mock_get, mock_set):
+    def test_mirrors_channels_to_targets_excluding_master(self, mock_get, mock_set, mock_sync):
         master = MumbleverseServer.objects.create(name="master2")
         target = MumbleverseServer.objects.create(name="target", active=True)
         config = MumbleverseGlobalConfig.get_solo()
@@ -168,6 +169,7 @@ class TestMirrorChannelsFromMaster(TestCase):
         tasks.mirror_channels_from_master()
         mock_set.assert_called_once()
         self.assertEqual(mock_set.call_args[0][0].id, target.id)
+        mock_sync.assert_called_once_with(target.id)
 
     @patch("mumbleverse.tasks.set_channels")
     @patch("mumbleverse.tasks.get_channels")

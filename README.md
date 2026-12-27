@@ -49,7 +49,32 @@ CELERYBEAT_SCHEDULE["mumbleverse_sync_groups"] = {
     "task": "mumbleverse.tasks.update_groups_in_all_server",
     "schedule": crontab(minute="45", hour="*"),
 }
+# Needed for the dashboard, without it every server shows as Unknown
+CELERYBEAT_SCHEDULE["mumbleverse_server_status"] = {
+    "task": "mumbleverse.tasks.update_all_server_status",
+    "schedule": crontab(minute="*"),
+}
 ```
+
+# Dashboard
+
+Members see the status of each active server they can access at the top of the Auth dashboard, with a Join button if
+they have an account. Untick `Active` on a server to leave it out.
+
+- **Online**: Mumble is running
+- **Offline**: Mumble-auth-rest can't reach Mumble, or that virtual server isn't running
+- **Unknown**: no usable answer from Mumble-auth-rest (check it is up and the API key), or no check in the last 3 minutes
+  (check the periodic task above)
+
+The chart shows the most users connected in each 15 minutes over the last 7 days, with offline periods
+shaded red and gaps where the server couldn't be checked. It is only kept in the cache, so clearing the cache (eg. flushing Redis) starts it again.
+
+Optional settings for `local.py`:
+
+| Setting                            | Default |                                                                          |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `MUMBLEVERSE_DASHBOARD_ORDER`      | `-1`    | Position on the dashboard, lowest first. Auth's own widgets start at 0.  |
+| `MUMBLEVERSE_STATUS_TASK_PRIORITY` | `5`     | Celery priority of the status checks, 0 is the highest and 9 the lowest. |
 
 # External Credits
 

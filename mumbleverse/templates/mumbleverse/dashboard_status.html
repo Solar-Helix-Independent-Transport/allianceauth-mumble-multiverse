@@ -1,0 +1,85 @@
+{% load i18n %}
+
+<div id="mumbleverse-dashboard-status" class="col-12 mb-3" role="region" aria-label="{% translate 'Mumble servers' %}">
+    <div class="d-flex flex-wrap gap-3">
+        {% for server in servers %}
+            {# The framework has no grey callout, so unknown sets the colour itself #}
+            <div class="card flex-row aa-callout {% if server.state == 'online' %}aa-callout-success{% elif server.state == 'offline' %}aa-callout-danger{% endif %} mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2" style="flex: 1 1 350px; min-width: 0;{% if server.state == 'unknown' %} border-left-color: var(--bs-secondary);{% endif %}">
+                <div class="text-break" style="min-width: 0;">
+                    <div>
+                        <strong>{{ server.name }}</strong>
+                        {% if server.state == "online" %}
+                            <span class="badge text-bg-success">{% translate "Online" %}</span>
+                        {% elif server.state == "offline" %}
+                            <span class="badge text-bg-danger">{% translate "Offline" %}</span>
+                        {% else %}
+                            <span class="badge text-bg-secondary">{% translate "Unknown" %}</span>
+                        {% endif %}
+                    </div>
+                    <small class="text-muted">
+                        {% if server.users is not None %}
+                            {% blocktranslate with users=server.users trimmed %}{{ users }} connected{% endblocktranslate %} &middot;
+                        {% endif %}
+                        {% if server.checked %}
+                            {% blocktranslate with time=server.checked trimmed %}Checked {{ time }} EVE{% endblocktranslate %}
+                        {% else %}
+                            {% translate "Not checked recently" %}
+                        {% endif %}
+                    </small>
+                </div>
+                {% if server.join_url %}
+                    <a class="btn btn-success btn-sm" href="mumble://{{ server.join_url }}">{% translate "Join" %}</a>
+                {% endif %}
+                {% if server.chart %}
+                    <div class="mumbleverse-history w-100 small text-muted" data-points="{{ server.chart.points }}" data-offline="{{ server.chart.offline }}" data-step="{{ server.chart.step|stringformat:'d' }}">
+                        <svg viewBox="0 0 {{ server.chart.width|stringformat:'d' }} {{ server.chart.height }}" preserveAspectRatio="none" class="d-block w-100" style="height: 72px;" role="img" aria-label="{% blocktranslate with peak=server.chart.peak trimmed %}Users over the last 7 days, peak {{ peak }}{% endblocktranslate %}{% if server.chart.outages %}. {% translate 'Includes offline periods' %}{% endif %}">
+                            {% if server.chart.outages %}
+                                {# The outline keeps short outages visible, they'd be under a pixel wide #}
+                                <path class="mumbleverse-outages" d="{{ server.chart.outages }}" fill="var(--bs-danger)" stroke="var(--bs-danger)" stroke-width="1" opacity="0.35" vector-effect="non-scaling-stroke"/>
+                            {% endif %}
+                            <path d="{{ server.chart.path }}" fill="none" stroke="var(--bs-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                            <line y1="0" y2="{{ server.chart.height }}" stroke="currentColor" vector-effect="non-scaling-stroke" visibility="hidden"/>
+                        </svg>
+                        <div class="d-flex justify-content-between">
+                            <span>{% translate "7 days ago" %}</span>
+                            <span class="mumbleverse-readout">{% blocktranslate with peak=server.chart.peak trimmed %}Peak {{ peak }}{% endblocktranslate %}</span>
+                            <span>{% translate "Now" %}</span>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+    <script>
+        document.querySelectorAll(".mumbleverse-history").forEach((chart) => {
+            const points = JSON.parse(chart.dataset.points);
+            const offline = new Set(JSON.parse(chart.dataset.offline));
+            const step = Number(chart.dataset.step) * 1000;
+            const last = Math.floor(Date.now() / step);
+            const svg = chart.querySelector("svg");
+            const marker = chart.querySelector("line");
+            const readout = chart.querySelector(".mumbleverse-readout");
+            const summary = readout.textContent;
+
+            svg.addEventListener("pointermove", (event) => {
+                const box = svg.getBoundingClientRect();
+                const at = (event.clientX - box.left) / box.width * (points.length - 1);
+                const index = Math.min(points.length - 1, Math.max(0, Math.round(at)));
+                // EVE time is UTC
+                const time = new Date((last - points.length + 1 + index) * step).toISOString();
+                const down = offline.has(index) ? "{% translate 'offline' %}" : "";
+                const users = points[index] === null
+                    ? down || "{% translate 'no data' %}"
+                    : `${points[index]}${down && `, ${down}`}`;
+                readout.textContent = `${time.slice(5, 10)} ${time.slice(11, 16)} EVE: ${users}`;
+                marker.setAttribute("x1", index);
+                marker.setAttribute("x2", index);
+                marker.setAttribute("visibility", "visible");
+            });
+            svg.addEventListener("pointerleave", () => {
+                readout.textContent = summary;
+                marker.setAttribute("visibility", "hidden");
+            });
+        });
+    </script>
+</div>

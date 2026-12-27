@@ -130,3 +130,10 @@ DEFAULT_FROM_EMAIL = ""
 #######################################
 # Add any custom settings below here. #
 #######################################
+
+# Keep the tests' cache apart from any other Auth using this Redis, eg. a dev site.
+# A real sync there holds locks that tests would trip over, and tests clear cached data.
+CACHES["default"]["KEY_PREFIX"] = "testauth"
+
+# Tasks queued by tests must never reach real workers.
+BROKER_URL = "memory://"

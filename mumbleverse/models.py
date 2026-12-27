@@ -9,6 +9,7 @@ import random
 import string
 from collections import defaultdict
 from typing import ClassVar, Union
+from urllib.parse import quote
 
 # Third Party
 from solo.models import SingletonModel
@@ -229,6 +230,11 @@ class MumbleverseServerUser(models.Model):
             return False
         self.update_username()
         return self.register_user(password)
+
+    @property
+    def connect_url(self):
+        """Address for a mumble:// link, with the username filled in."""
+        return f"{quote(self.username, safe='')}@{self.server.mumble_url}"
 
     def build_username(self):
         return MumbleverseManager.get_display_name(self.user)

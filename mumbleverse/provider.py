@@ -32,6 +32,33 @@ def _error_message(response):
 
 
 @api_error_wrapper
+def get_user_count(server):
+    """
+    How many people are connected. None if the api says Mumble is not running,
+    or False if there was no usable answer.
+    """
+    out = get(
+        server.api_url + "/api/user_count",
+        params={
+            "server_id": server.mumble_virtual_server_id,
+        },
+        headers={
+            "key": server.api_key
+        },
+        timeout=10
+    )
+    try:
+        data = out.json()
+        if out.status_code == 200:
+            return int(data["user_count"])
+        if out.status_code == 503 and data["status"] == "NOTOK":
+            return None
+    except (ValueError, KeyError, TypeError):
+        pass  # something other than mumble-rest replied
+    return False
+
+
+@api_error_wrapper
 def get_users(server):
     """Everyone registered on the server, as a list of user_id and user_name."""
     out = get(

@@ -1,6 +1,5 @@
 # Standard Library
 import logging
-import urllib
 
 # Django
 from django.db.models.signals import post_delete, post_save
@@ -11,6 +10,8 @@ from allianceauth import hooks
 from allianceauth.services.hooks import ServicesHook, UrlHook
 
 from . import urls
+from .app_settings import MUMBLEVERSE_DASHBOARD_ORDER
+from .dashboard import dashboard_status
 from .models import (
     MumbleverseServer,
     MumbleverseServerActiveFilter,
@@ -77,7 +78,7 @@ class MumbleverseService(ServicesHook):
                 )
                 username = _u.username
                 service_url = _u.server.mumble_url
-                connect_url = urllib.parse.quote(username, safe="") + '@' + service_url if username else service_url
+                connect_url = _u.connect_url if username else service_url
             except MumbleverseServerUser.DoesNotExist:
                 pass
             return render_to_string(
@@ -158,6 +159,11 @@ post_delete.connect(add_del_callback, sender=MumbleverseServer)
 @hooks.register("url_hook")
 def register_urls():
     return UrlHook(urls, "mumbleverse", r"^mumbleverse/")
+
+
+@hooks.register("dashboard_hook")
+def register_dashboard_status():
+    return hooks.DashboardItemHook(dashboard_status, MUMBLEVERSE_DASHBOARD_ORDER)
 
 
 @hooks.register("secure_group_filters")

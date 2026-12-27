@@ -22,6 +22,7 @@ from mumbleverse.models import (
     MumbleverseServerUser,
 )
 
+from .app_settings import MUMBLEVERSE_STATUS_TASK_PRIORITY
 from .provider import (
     deregister_user,
     get_channels,
@@ -30,6 +31,7 @@ from .provider import (
     set_channels,
     set_groups,
 )
+from .status import update_status
 
 logger = logging.getLogger(__name__)
 
@@ -201,3 +203,26 @@ def mirror_channels_from_master(self):
                 f"mirror_channels_from_master: mirrored {result.get('channels_created', '?')} channels to {server}")
             # New channels and groups need their members
             update_server_groups.delay(server.id)
+
+
+# The lock timeouts are short, so a worker dying mid check only costs a couple of minutes.
+@shared_task(
+    bind=True,
+    base=QueueOnce,
+    once={"graceful": True, "timeout": 120},
+    priority=MUMBLEVERSE_STATUS_TASK_PRIORITY
+)
+def update_all_server_status(self):
+    """Refresh the statuses shown on the dashboard."""
+    for server_id in MumbleverseServer.objects.filter(active=True).values_list("id", flat=True):
+        update_server_status.delay(server_id)
+
+
+@shared_task(
+    bind=True,
+    base=QueueOnce,
+    once={"graceful": True, "timeout": 120},
+    priority=MUMBLEVERSE_STATUS_TASK_PRIORITY
+)
+def update_server_status(self, server_id: int):
+    update_status(MumbleverseServer.objects.get(id=server_id))
